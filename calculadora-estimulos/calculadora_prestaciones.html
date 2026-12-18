@@ -1,0 +1,1111 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculadora de estímulos de fin de año</title>
+<!--
+  Calculadora de estímulos de fin de año del personal homologado (así les llama el personal;
+  en los manuales aparecen como prestaciones)
+  (Educación Media Superior y Superior).
+
+  Conceptos (en la nómina de la DFC vienen como 65, 66 y 67; en otros recibos como G5, G6 y G7):
+    65  Ajuste de Calendario
+    66  Días Económicos No Disfrutados
+    67  Días de Descanso Obligatorio
+
+  Se calcula POR PLAZA: quien tiene varias claves presupuestales captura cada una con su propio recibo
+  (su nombramiento, su 07, su antigüedad, su 39, sus días económicos y lo que le pagaron), porque una
+  misma persona puede tener plazas de base y plazas interinas o temporales. El resultado se da por plaza
+  y en total.
+
+  Todo se calcula en el navegador: no envía ni guarda datos en ningún lado.
+  Un solo archivo, sin librerías externas: funciona en GitHub Pages o abierto desde la computadora.
+
+  Fórmula validada al centavo:
+    - Recibo real de personal de apoyo (2a quincena de diciembre de 2025):
+      sueldo diario = (07 + acreditación por años) / 15; 65 = 5 días y 67 = 2 días, al centavo.
+      (El 66 de ese recibo se pagó como 11 días con 1 día tomado; ver la nota de PORCENTAJE_DECIMO_DIA.)
+    - 9 plazas docentes de la nómina de la DFC (2a quincena de diciembre de 2026):
+      sueldo diario = (07 + acreditación QE/PB + 39) / 15. El concepto A6 NO entra.
+
+  Pensada para usarse sin ayuda por personas de 40 años o más:
+    - Letra grande, opciones como botones grandes.
+    - Año, quincenas y meses trabajados no se capturan: el año del pago se elige solo y las quincenas
+      salen del nombramiento de cada plaza (base = todo el año; temporal o interino = desde la quincena en que entró).
+    - Cantidades: coma para los miles y punto para los centavos (6,332.73). Si se escribe de otra forma,
+      el campo lo dice y no se calcula con un número mal interpretado.
+-->
+<style>
+  :root {
+    --fondo: #edf1f5;
+    --papel: #ffffff;
+    --tinta: #1b2430;
+    --suave: #4a5868;
+    --linea: #c5ced8;
+    --acento: #0e5a6e;          /* azul petróleo: color neutro, no es el de ningún partido */
+    --acento-claro: #e3f1f4;
+    --verde: #17784c;  --verde-fondo: #e4f3ea;
+    --rojo: #b42318;   --rojo-fondo: #fcebe9;
+    --ambar: #8f5300;  --ambar-fondo: #fff3dc;
+    /* Los códigos se escriben con letra de máquina, como salen impresos en el recibo */
+    --letra-recibo: Consolas, "Cascadia Mono", "Courier New", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; background: var(--fondo); color: var(--tinta);
+    font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 19px; line-height: 1.55;
+  }
+  main { max-width: 720px; margin: 0 auto; padding: 28px 16px 56px; }
+
+  /* ---------- Encabezado ---------- */
+  .logo { display: block; height: 88px; width: auto; margin: 0 0 18px; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 10px; color: var(--acento); }
+  .presentacion { margin: 0 0 6px; }
+  .privacidad { margin: 0 0 18px; color: var(--suave); font-size: .95rem; }
+  .anio-pago { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 18px; }
+  .anio-pago label { font-weight: 600; }
+  .anio-pago select { width: auto; min-width: 120px; }
+  .nota-bisiesto { color: var(--acento); font-weight: 600; margin: -8px 0 18px; }
+  .aviso-legal {
+    background: var(--ambar-fondo); border-left: 6px solid var(--ambar); border-radius: 10px;
+    padding: 14px 16px; margin: 0 0 26px; font-size: .95rem;
+  }
+
+  /* ---------- Pasos ---------- */
+  .paso {
+    background: var(--papel); border: 1px solid var(--linea); border-radius: 16px;
+    padding: 22px 20px 24px; margin-bottom: 18px;
+  }
+  .paso.con-error { border: 2px solid var(--rojo); }
+  .paso-titulo { display: flex; align-items: center; gap: 14px; margin: 0 0 16px; }
+  .paso-numero {
+    flex-shrink: 0; width: 46px; height: 46px; border-radius: 50%;
+    background: var(--acento); color: #fff; font-weight: 700; font-size: 1.3rem;
+    display: flex; align-items: center; justify-content: center;
+  }
+  h2 { font-size: 1.35rem; line-height: 1.3; margin: 0; }
+  .pregunta { font-weight: 700; font-size: 1.1rem; margin: 22px 0 10px; }
+  .explica { color: var(--suave); margin: -4px 0 14px; }
+
+  /* Opciones como botones grandes (por dentro son radios: funcionan con teclado y lectores de pantalla) */
+  .opciones { display: grid; gap: 10px; }
+  .opcion { position: relative; display: block; cursor: pointer; }
+  .opcion input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .opcion-cuerpo {
+    display: flex; align-items: center; gap: 14px; min-height: 64px;
+    padding: 12px 16px; border: 2px solid var(--linea); border-radius: 12px; background: #fff;
+  }
+  .opcion-cuerpo::before {
+    content: ""; flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%;
+    border: 2px solid var(--suave); background: #fff;
+  }
+  .opcion-texto strong { display: block; font-size: 1.08rem; }
+  .opcion-texto span { display: block; color: var(--suave); font-size: .92rem; }
+  .opcion:hover .opcion-cuerpo { border-color: var(--acento); }
+  .opcion input:checked + .opcion-cuerpo { border-color: var(--acento); background: var(--acento-claro); }
+  .opcion input:checked + .opcion-cuerpo::before {
+    border-color: var(--acento); background: var(--acento);
+    box-shadow: inset 0 0 0 5px #fff;
+  }
+  .opcion input:focus-visible + .opcion-cuerpo { outline: 3px solid var(--acento); outline-offset: 3px; }
+
+  select {
+    width: 100%; min-height: 58px; padding: 10px 14px; font-size: 1.1rem; font-family: inherit;
+    color: var(--tinta); background: #fff; border: 2px solid var(--linea); border-radius: 12px;
+  }
+  select:focus { outline: 3px solid var(--acento); outline-offset: 2px; border-color: var(--acento); }
+
+  /* ---------- Cómo escribir las cantidades ---------- */
+  .ejemplo-cantidad {
+    border: 2px dashed var(--acento); border-radius: 14px; background: var(--acento-claro);
+    padding: 16px 18px 18px; margin: 0 0 22px;
+  }
+  .ejemplo-cantidad p { margin: 0 0 10px; font-weight: 600; }
+  .ejemplo-numero {
+    display: inline-block; margin: 4px 0 62px 36px;
+    font-family: var(--letra-recibo); font-size: 2.6rem; font-weight: 700; line-height: 1;
+  }
+  .ejemplo-numero .separador { position: relative; color: var(--acento); font-size: 3.2rem; }
+  /* La etiqueta de la coma crece hacia la izquierda y la del punto hacia la derecha: nunca se enciman */
+  .ejemplo-numero .flecha {
+    position: absolute; top: 100%; margin-top: 6px; white-space: nowrap;
+    font-family: "Segoe UI", system-ui, sans-serif; font-size: .9rem; font-weight: 700;
+    color: var(--acento); line-height: 1.25;
+  }
+  .ejemplo-numero .flecha::before { content: "▲"; display: block; font-size: .75rem; }
+  .ejemplo-numero .flecha.izquierda { right: 50%; margin-right: -.45em; text-align: right; }
+  .ejemplo-numero .flecha.derecha { left: 50%; margin-left: -.45em; text-align: left; }
+  .ejemplo-cantidad .tambien { margin: 12px 0 0; font-weight: 400; color: var(--suave); font-size: .95rem; }
+
+  /* ---------- Renglones de importes: código como en el recibo + cantidad ---------- */
+  .importe { display: grid; grid-template-columns: 92px 1fr; gap: 6px 16px; margin-bottom: 20px; }
+  .importe:last-child { margin-bottom: 0; }
+  .codigo {
+    grid-row: span 3; align-self: start;
+    display: flex; align-items: center; justify-content: center; min-height: 58px; padding: 4px;
+    font-family: var(--letra-recibo); font-weight: 700; font-size: 1.35rem; text-align: center; line-height: 1.1;
+    border: 2px solid var(--tinta); border-radius: 8px; background: #fff;
+  }
+  .importe > :not(.codigo) { grid-column: 2; }
+  .importe label { font-weight: 700; font-size: 1.05rem; line-height: 1.3; }
+  .importe .pista { color: var(--suave); font-size: .92rem; line-height: 1.4; }
+  .campo-pesos { position: relative; max-width: 320px; }
+  .campo-pesos span {
+    position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+    font-size: 1.35rem; font-weight: 700; color: var(--suave); pointer-events: none;
+  }
+  .campo-pesos input {
+    width: 100%; min-height: 58px; padding: 10px 14px 10px 38px;
+    font-family: var(--letra-recibo); font-size: 1.45rem; font-weight: 700; color: var(--tinta);
+    border: 2px solid var(--linea); border-radius: 12px; background: #fff;
+  }
+  .campo-pesos input::placeholder { color: #9aa6b2; font-weight: 400; }
+  .campo-pesos input:focus { outline: 3px solid var(--acento); outline-offset: 2px; border-color: var(--acento); }
+  .campo-pesos input.invalido { border-color: var(--rojo); background: var(--rojo-fondo); }
+  .error-campo { color: var(--rojo); font-weight: 700; font-size: .95rem; }
+  .error-paso {
+    color: var(--rojo); font-weight: 700; margin: 12px 0 0;
+    background: var(--rojo-fondo); border-radius: 10px; padding: 10px 14px;
+  }
+
+  /* ---------- Botón ---------- */
+  .boton-revisar {
+    display: block; width: 100%; min-height: 68px; margin: 8px 0 0; padding: 16px;
+    font-family: inherit; font-size: 1.35rem; font-weight: 700; color: #fff;
+    background: var(--acento); border: 0; border-radius: 14px; cursor: pointer;
+  }
+  .boton-revisar:hover { background: #0a4553; }
+  .boton-revisar:focus-visible { outline: 3px solid var(--tinta); outline-offset: 3px; }
+  .error-general {
+    margin: 14px 0 0; padding: 14px 16px; border-radius: 12px;
+    background: var(--rojo-fondo); color: var(--rojo); font-weight: 700;
+  }
+
+  .oculto { display: none !important; }
+
+  /* ---------- Resultado ---------- */
+  .resultado { margin-top: 28px; scroll-margin-top: 16px; }
+  .veredicto { border-radius: 16px; padding: 22px 20px; margin-bottom: 18px; border: 2px solid; }
+  .veredicto h2 { font-size: 1.6rem; margin: 0 0 8px; }
+  .veredicto p { margin: 0; }
+  .reclamo {
+    background: var(--papel); border: 2px solid var(--acento); border-radius: 16px;
+    padding: 20px; margin-bottom: 18px;
+  }
+  .reclamo h2 { font-size: 1.3rem; margin: 0 0 12px; color: var(--acento); }
+  .reclamo ol { margin: 0; padding-left: 26px; }
+  .reclamo li { margin-bottom: 12px; }
+  .reclamo li:last-child { margin-bottom: 0; }
+  .reclamo a { color: var(--acento); font-weight: 700; text-decoration: underline; word-break: break-word; }
+  .reclamo a:focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+  .cuando-entregar { margin: 16px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--acento-claro); }
+  .veredicto.correcto { background: var(--verde-fondo); border-color: var(--verde); }
+  .veredicto.correcto h2 { color: var(--verde); }
+  .veredicto.menos { background: var(--rojo-fondo); border-color: var(--rojo); }
+  .veredicto.menos h2 { color: var(--rojo); }
+  .veredicto.mas { background: var(--ambar-fondo); border-color: var(--ambar); }
+  .veredicto.mas h2 { color: var(--ambar); }
+
+  .concepto {
+    background: var(--papel); border: 1px solid var(--linea); border-radius: 16px;
+    padding: 18px 20px; margin-bottom: 14px;
+  }
+  .concepto-encabezado { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
+  .concepto-encabezado .codigo { grid-row: auto; min-height: 48px; min-width: 64px; font-size: 1.2rem; }
+  .concepto-encabezado h3, .concepto-encabezado h4 { flex: 1; min-width: 180px; margin: 0; font-size: 1.15rem; line-height: 1.3; }
+  .estado { font-weight: 700; padding: 6px 14px; border-radius: 999px; font-size: .95rem; }
+  .estado.correcto { background: var(--verde-fondo); color: var(--verde); }
+  .estado.menos { background: var(--rojo-fondo); color: var(--rojo); }
+  .estado.mas { background: var(--ambar-fondo); color: var(--ambar); }
+  .estado.no-corresponde { background: #e8ecf0; color: var(--suave); }
+  .cifras { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; align-items: baseline; }
+  .cifras dt { color: var(--suave); }
+  .cifras dd { margin: 0; font-family: var(--letra-recibo); font-weight: 700; font-size: 1.2rem; }
+  .cifras dd small { font-family: "Segoe UI", system-ui, sans-serif; font-weight: 400; font-size: .9rem; color: var(--suave); }
+  .diferencia { margin: 12px 0 0; font-weight: 700; }
+  .diferencia.menos { color: var(--rojo); }
+  .diferencia.mas { color: var(--ambar); }
+  /* Barras: lo que te correspondía contra lo que te pagaron */
+  .barras { margin-top: 12px; display: grid; gap: 6px; }
+  .barra-fila { display: grid; grid-template-columns: 130px 1fr; align-items: center; gap: 10px; font-size: .88rem; color: var(--suave); }
+  .barra-pista { background: #e8ecf0; border-radius: 6px; height: 18px; overflow: hidden; }
+  .barra { height: 18px; border-radius: 6px; }
+  details { margin-top: 12px; }
+  summary { cursor: pointer; font-weight: 700; color: var(--acento); min-height: 32px; }
+  details ul { margin: 8px 0 0; padding-left: 22px; }
+  .cuenta { color: var(--verde); font-weight: 600; }
+  .no-cuenta { color: var(--suave); }
+  .como-se-calculo { color: var(--suave); margin: 4px 0 14px; }
+  .aviso-requisito {
+    background: var(--ambar-fondo); border-left: 6px solid var(--ambar); border-radius: 10px;
+    padding: 12px 16px; margin-top: 12px;
+  }
+
+  footer { text-align: center; color: var(--suave); font-size: .9rem; margin-top: 36px; }
+
+  @media (max-width: 520px) {
+    body { font-size: 18px; }
+    h1 { font-size: 1.65rem; }
+    .logo { height: 72px; }
+    .paso { padding: 18px 14px 20px; }
+    .importe { grid-template-columns: 1fr; }
+    .importe > :not(.codigo) { grid-column: 1; }
+    .codigo { grid-row: auto; justify-self: start; min-width: 80px; }
+    .ejemplo-numero { font-size: 2.1rem; }
+    .barra-fila { grid-template-columns: 105px 1fr; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html { scroll-behavior: smooth; }
+  }
+</style>
+<style>
+  /* ---------- Plazas (una por clave presupuestal) ---------- */
+  .plaza {
+    background: var(--papel); border: 2px solid var(--acento); border-radius: 16px;
+    margin-bottom: 18px; overflow: hidden;
+  }
+  .plaza.con-error { border-color: var(--rojo); }
+  .plaza-encabezado {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: var(--acento); color: #fff; padding: 12px 20px;
+  }
+  .plaza-encabezado h3 { margin: 0; font-size: 1.35rem; }
+  .boton-quitar {
+    font-family: inherit; font-size: .95rem; font-weight: 700; color: #fff; background: transparent;
+    border: 2px solid #fff; border-radius: 10px; padding: 8px 14px; cursor: pointer; min-height: 44px;
+  }
+  .boton-quitar:hover { background: rgba(255, 255, 255, .15); }
+  .boton-quitar:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  .plaza-cuerpo { padding: 18px 20px 22px; }
+  .plaza-apartado { border-top: 1px solid var(--linea); padding-top: 18px; margin-top: 22px; }
+  .plaza-apartado:first-child { border-top: 0; padding-top: 0; margin-top: 0; }
+  .plaza-apartado h4 { font-size: 1.12rem; margin: 0 0 12px; }
+  .plaza-apartado .pregunta:first-of-type { margin-top: 0; }
+  .campo-clave input {
+    width: 100%; max-width: 420px; min-height: 54px; padding: 10px 14px;
+    font-family: var(--letra-recibo); font-size: 1.15rem; color: var(--tinta);
+    border: 2px solid var(--linea); border-radius: 12px; background: #fff;
+  }
+  .campo-clave input:focus { outline: 3px solid var(--acento); outline-offset: 2px; border-color: var(--acento); }
+  .campo-clave label { display: block; font-weight: 700; margin-bottom: 4px; }
+  .campo-clave .pista { color: var(--suave); font-size: .92rem; margin-bottom: 8px; }
+  .boton-agregar {
+    display: block; width: 100%; min-height: 62px; margin: 0 0 26px; padding: 14px;
+    font-family: inherit; font-size: 1.15rem; font-weight: 700; color: var(--acento);
+    background: #fff; border: 2px dashed var(--acento); border-radius: 14px; cursor: pointer;
+  }
+  .boton-agregar:hover { background: var(--acento-claro); }
+  .boton-agregar:focus-visible { outline: 3px solid var(--acento); outline-offset: 3px; }
+
+  /* ---------- Resultado por plaza ---------- */
+  .resultado-plaza {
+    background: var(--papel); border: 1px solid var(--linea); border-radius: 16px;
+    padding: 18px 20px; margin-bottom: 16px;
+  }
+  .resultado-plaza-encabezado { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .resultado-plaza-encabezado h3 { margin: 0; font-size: 1.3rem; line-height: 1.3; }
+  .resultado-plaza-encabezado p { margin: 2px 0 0; color: var(--suave); }
+  .resultado-plaza .concepto { border-radius: 12px; padding: 14px 16px; margin: 12px 0 0; }
+  .resultado-plaza .como-se-calculo { margin: 10px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <!-- Logo de la Dirección de Formación Continua: va dentro del archivo para que siga siendo uno solo -->
+  <img class="logo" src="data:image/png;base64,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" alt="Dirección de Formación Continua" width="190" height="88">
+  <h1>Calculadora de estímulos de fin de año</h1>
+  <p class="presentacion">Calcula cuánto te corresponde de los conceptos 65 Ajuste de Calendario,
+    66 Días Económicos No Disfrutados y 67 Días de Descanso Obligatorio, y compáralo con lo que viene
+    en tu recibo de la 2.ª quincena de diciembre.</p>
+  <p class="privacidad">Lo que escribas se queda en tu computadora o celular: no se envía ni se guarda.</p>
+
+  <!-- Año del pago: se elige solo (en diciembre, el de este año; de enero a noviembre, el del año pasado) -->
+  <div class="anio-pago">
+    <label for="anio">Año del pago que vas a revisar:</label>
+    <select id="anio"></select>
+  </div>
+  <p class="nota-bisiesto oculto" id="nota-bisiesto"></p>
+
+  <!-- Aviso: la herramienta es informativa, no oficial -->
+  <div class="aviso-legal">
+    <strong>Uso informativo.</strong> Esta calculadora no es oficial: sus resultados son una estimación
+    y no sustituyen tu recibo de nómina ni lo que determine Recursos Humanos.
+  </div>
+
+  <!-- PASO 1. Puesto (es de la persona: vale para todas sus plazas) -->
+  <section class="paso" id="paso-puesto">
+    <div class="paso-titulo"><span class="paso-numero">1</span><h2>¿Qué puesto tienes?</h2></div>
+    <div class="opciones" role="radiogroup" aria-label="Puesto">
+      <label class="opcion"><input type="radio" name="tipo" value="docente">
+        <span class="opcion-cuerpo"><span class="opcion-texto"><strong>Docente</strong>
+          <span>Das clases (tu categoría empieza con E)</span></span></span></label>
+      <label class="opcion"><input type="radio" name="tipo" value="administrativo">
+        <span class="opcion-cuerpo"><span class="opcion-texto"><strong>Personal de apoyo y asistencia a la educación</strong>
+          <span>Administrativo (tu categoría empieza con otra letra)</span></span></span></label>
+    </div>
+
+    <!-- Docente de nuevo ingreso: los días económicos autorizados dependen de la fecha en que entró -->
+    <div class="solo-docente oculto">
+      <p class="pregunta">¿Empezaste a trabajar por primera vez este año, después del 15 de marzo?</p>
+      <div class="opciones" role="radiogroup" aria-label="Nuevo ingreso">
+        <label class="opcion"><input type="radio" name="nuevo-ingreso" value="no" checked>
+          <span class="opcion-cuerpo"><span class="opcion-texto"><strong>No</strong></span></span></label>
+        <label class="opcion"><input type="radio" name="nuevo-ingreso" value="si">
+          <span class="opcion-cuerpo"><span class="opcion-texto"><strong>Sí, soy de nuevo ingreso</strong></span></span></label>
+      </div>
+      <div id="bloque-fecha-ingreso" class="oculto">
+        <p class="pregunta"><label for="fecha-ingreso">¿En qué fecha entraste?</label></p>
+        <select id="fecha-ingreso">
+          <!-- Días económicos autorizados según la fecha de ingreso (docente de nuevo ingreso) -->
+          <option value="8.55">16 de marzo</option>
+          <option value="8.10">1 de abril</option>
+          <option value="7.65">16 de abril</option>
+          <option value="7.20">1 de mayo</option>
+          <option value="6.75">16 de mayo</option>
+          <option value="6.30">1 de junio</option>
+          <option value="5.85">16 de junio</option>
+        </select>
+      </div>
+    </div>
+    <p class="error-paso oculto" id="error-puesto">Elige tu puesto.</p>
+  </section>
+
+  <!-- PASO 2. Días económicos: son por persona y se descuentan igual en todas sus plazas -->
+  <section class="paso" id="paso-dias">
+    <div class="paso-titulo"><span class="paso-numero">2</span><h2><label for="dias-disfrutados">¿Cuántos días económicos tomaste este año?</label></h2></div>
+    <p class="explica">Cuentan igual para todas tus plazas.</p>
+    <select id="dias-disfrutados">
+      <option value="0">No tomé ninguno</option>
+      <option value="1">1 día</option><option value="2">2 días</option><option value="3">3 días</option>
+      <option value="4">4 días</option><option value="5">5 días</option><option value="6">6 días</option>
+      <option value="7">7 días</option><option value="8">8 días</option><option value="9">9 días</option>
+    </select>
+  </section>
+
+  <!-- PASO 3. Plazas: una por clave presupuestal, cada una con su recibo -->
+  <section class="paso" id="paso-plazas">
+    <div class="paso-titulo"><span class="paso-numero">3</span><h2>Tus plazas</h2></div>
+    <p>Cada clave presupuestal (plaza) se calcula por separado con su propio recibo. Si tienes varias,
+      captura la primera y luego oprime <strong>Agregar otra plaza</strong>.</p>
+
+    <!-- Cómo escribir las cantidades -->
+    <div class="ejemplo-cantidad">
+      <p>Escribe las cantidades así:</p>
+      <div class="ejemplo-numero" aria-label="Ejemplo: 6,332.73. La coma separa los miles y el punto separa los centavos.">6<span class="separador">,<span class="flecha izquierda">coma para <br>los miles</span></span>332<span class="separador">.<span class="flecha derecha">punto para <br>los centavos</span></span>73</div>
+      <p class="tambien">Si tu teclado no tiene coma, escríbela sin coma: 6332.73</p>
+    </div>
+  </section>
+
+  <div id="plazas"></div>
+  <button id="agregar-plaza" class="boton-agregar" type="button">+ Agregar otra plaza</button>
+
+  <button id="revisar" class="boton-revisar" type="button">Calcular mis estímulos</button>
+  <div id="error" class="error-general oculto" role="alert"></div>
+
+  <!-- Resultado -->
+  <section id="resultado" class="resultado oculto" aria-live="polite">
+    <div id="veredicto" class="veredicto"></div>
+
+    <!-- Qué entregar para reclamar: sólo aparece si a alguna plaza le faltó algo -->
+    <div id="reclamo" class="reclamo oculto">
+      <h2>Para reclamar, entrega en el área de Recursos Humanos de la Dirección de Formación Continua:</h2>
+      <ol>
+        <li>Copia de tu INE.</li>
+        <li>Copia de tus talones de pago. Los descargas en
+          <a href="https://miscomprobantesnomina.jalisco.gob.mx/login" target="_blank" rel="noopener">miscomprobantesnomina.jalisco.gob.mx</a></li>
+        <li>Tu Constancia de Situación Fiscal. La tramitas en
+          <a href="https://satid.sat.gob.mx/" target="_blank" rel="noopener">satid.sat.gob.mx</a> (SAT ID)</li>
+      </ol>
+      <!-- Fecha en que se empiezan a recibir los reclamos: ACTUALIZARLA CADA AÑO (cuando se reanudan las actividades administrativas) -->
+      <p class="cuando-entregar"><strong>Entrégalos a partir del 7 de enero</strong>, cuando se reanudan las actividades administrativas.</p>
+    </div>
+    <div id="resultado-plazas"></div>
+  </section>
+
+  <footer>
+    Calculadora elaborada por el Q.F.B. Martín Ángel Carrizalez Piña.<br>
+    Herramienta de uso informativo; no constituye información oficial.
+  </footer>
+</main>
+
+<!-- Una plaza. Se copia cada vez que se agrega una; los id y name se numeran al copiarla. -->
+<template id="plantilla-plaza">
+  <section class="plaza">
+    <div class="plaza-encabezado">
+      <h3 data-titulo>Plaza 1</h3>
+      <button type="button" class="boton-quitar" data-quitar>Quitar esta plaza</button>
+    </div>
+    <div class="plaza-cuerpo">
+
+      <div class="plaza-apartado campo-clave">
+        <label data-para="clave">Clave de esta plaza (opcional)</label>
+        <div class="pista">Sólo para que la reconozcas en el resultado. Ejemplo: E8027 10 0 000123</div>
+        <input type="text" data-campo="clave" autocomplete="off" maxlength="40">
+      </div>
+
+      <div class="plaza-apartado">
+        <h4>¿Qué nombramiento tienes en esta plaza?</h4>
+        <div class="opciones" role="radiogroup" aria-label="Nombramiento de esta plaza">
+          <label class="opcion"><input type="radio" data-nombre="nombramiento" value="definitivo">
+            <span class="opcion-cuerpo"><span class="opcion-texto"><strong>De base</strong>
+              <span>Definitivo</span></span></span></label>
+          <label class="opcion"><input type="radio" data-nombre="nombramiento" value="provisional">
+            <span class="opcion-cuerpo"><span class="opcion-texto"><strong>Temporal</strong>
+              <span>Provisional. También si tu nombramiento dice «provisional interina»</span></span></span></label>
+          <label class="opcion"><input type="radio" data-nombre="nombramiento" value="interino">
+            <span class="opcion-cuerpo"><span class="opcion-texto"><strong>Interino limitado</strong>
+              <span>Sólo si tu nombramiento dice «interino limitado»</span></span></span></label>
+        </div>
+
+        <!-- Sólo temporal o interino. En base se cuenta el año completo y le tocan 3 días de descanso. -->
+        <div data-bloque-inicio class="oculto">
+          <p class="pregunta">¿Estuviste en esta plaza todo el año?</p>
+          <div class="opciones" role="radiogroup" aria-label="Todo el año en esta plaza">
+            <label class="opcion"><input type="radio" data-nombre="todo-el-anio" value="si">
+              <span class="opcion-cuerpo"><span class="opcion-texto"><strong>Sí, desde enero o antes</strong></span></span></label>
+            <label class="opcion"><input type="radio" data-nombre="todo-el-anio" value="no">
+              <span class="opcion-cuerpo"><span class="opcion-texto"><strong>No, entré después</strong></span></span></label>
+          </div>
+          <div data-bloque-quincena class="oculto">
+            <p class="pregunta"><label data-para="quincena-inicio">¿En qué quincena entraste a esta plaza?</label></p>
+            <p class="explica">Viene en tu nombramiento o en tu primer recibo de esta plaza.</p>
+            <select data-campo="quincena-inicio"></select>
+          </div>
+        </div>
+      </div>
+
+      <div class="plaza-apartado">
+        <h4>Copia estos conceptos del recibo de esta plaza</h4>
+        <div class="importe">
+          <span class="codigo" aria-hidden="true">07</span>
+          <label data-para="sueldo-base">Sueldo base</label>
+          <div class="campo-pesos"><span>$</span><input type="text" inputmode="decimal" autocomplete="off" data-campo="sueldo-base" placeholder="0.00"></div>
+          <div class="error-campo oculto" data-error="sueldo-base"></div>
+        </div>
+        <div class="importe">
+          <span class="codigo" aria-hidden="true" data-codigo-acreditacion>?</span>
+          <label data-para="acreditacion">Acreditación por años de servicio</label>
+          <div class="pista" data-pista-acreditacion>Elige tu puesto en el paso 1 para ver qué clave buscar.</div>
+          <div class="campo-pesos"><span>$</span><input type="text" inputmode="decimal" autocomplete="off" data-campo="acreditacion" placeholder="0.00"></div>
+          <div class="error-campo oculto" data-error="acreditacion"></div>
+        </div>
+        <div class="importe solo-docente oculto">
+          <span class="codigo" aria-hidden="true">39</span>
+          <label data-para="material-didactico">Material didáctico</label>
+          <div class="pista">Si no aparece en el recibo de esta plaza, déjalo vacío.</div>
+          <div class="campo-pesos"><span>$</span><input type="text" inputmode="decimal" autocomplete="off" data-campo="material-didactico" placeholder="0.00"></div>
+          <div class="error-campo oculto" data-error="material-didactico"></div>
+        </div>
+        <div class="importe solo-administrativo oculto">
+          <span class="codigo" aria-hidden="true">N1 a N6</span>
+          <label data-para="compensacion-carrera">Compensación de Desarrollo Profesional de Carrera</label>
+          <div class="pista">Si no aparece en el recibo de esta plaza, déjalo vacío.</div>
+          <div class="campo-pesos"><span>$</span><input type="text" inputmode="decimal" autocomplete="off" data-campo="compensacion-carrera" placeholder="0.00"></div>
+          <div class="error-campo oculto" data-error="compensacion-carrera"></div>
+        </div>
+      </div>
+
+
+      <div class="plaza-apartado">
+        <h4>¿Cuánto te pagaron en esta plaza?</h4>
+        <p class="explica">Copia el importe como viene en el recibo de esta plaza. Si no te pagaron alguno, déjalo vacío.</p>
+        <div class="importe">
+          <span class="codigo" aria-hidden="true">65</span>
+          <label data-para="pagado-65">Ajuste de Calendario</label>
+          <div class="pista">En algunos recibos aparece como G5.</div>
+          <div class="campo-pesos"><span>$</span><input type="text" inputmode="decimal" autocomplete="off" data-campo="pagado-65" placeholder="0.00"></div>
+          <div class="error-campo oculto" data-error="pagado-65"></div>
+        </div>
+        <div class="importe">
+          <span class="codigo" aria-hidden="true">66</span>
+          <label data-para="pagado-66">Días Económicos No Disfrutados</label>
+          <div class="pista">En algunos recibos aparece como G6.</div>
+          <div class="campo-pesos"><span>$</span><input type="text" inputmode="decimal" autocomplete="off" data-campo="pagado-66" placeholder="0.00"></div>
+          <div class="error-campo oculto" data-error="pagado-66"></div>
+        </div>
+        <div class="importe">
+          <span class="codigo" aria-hidden="true">67</span>
+          <label data-para="pagado-67">Días de Descanso Obligatorio</label>
+          <div class="pista">En algunos recibos aparece como G7.</div>
+          <div class="campo-pesos"><span>$</span><input type="text" inputmode="decimal" autocomplete="off" data-campo="pagado-67" placeholder="0.00"></div>
+          <div class="error-campo oculto" data-error="pagado-67"></div>
+        </div>
+      </div>
+
+      <p class="error-paso oculto" data-error-plaza></p>
+    </div>
+  </section>
+</template>
+
+<script>
+// ===== INICIO CALCULOS =====
+// Funciones puras: no tocan la pantalla, así se pueden probar por separado.
+
+// Personal de apoyo que NO disfrutó ningún día económico.
+// Manual de Normas (11.4.52) y Manual de Prestaciones: 10 días + 2 adicionales = 12 días.
+// Si tomó aunque sea 1 día, ya no son 12: se usa la tabla de PORCENTAJE_DECIMO_DIA.
+const DIAS_ECONOMICOS_ADMINISTRATIVO_SIN_DISFRUTAR = 12;
+
+// Días económicos a los que tiene derecho el docente en el año.
+const DIAS_ECONOMICOS_DOCENTE = 9;
+
+// Personal de base: siempre se le pagan 3 días de descanso obligatorio, sin capturar nada.
+// (Temporal o interino: se cuentan los festivos a partir de la quincena en que entró, hasta el tope.)
+const DIAS_DESCANSO_OBLIGATORIO_BASE = 3;
+
+// Tope de días de descanso obligatorio que se pagan en el año.
+const TOPE_DIAS_DE_DESCANSO_OBLIGATORIO = 3;
+
+// Quincenas de un año completo.
+const QUINCENAS_DEL_ANIO = 24;
+
+// Diferencia en pesos que se considera redondeo y no error de pago.
+const TOLERANCIA_EN_PESOS = 1.00;
+
+// Personal de apoyo que sí disfrutó días: sobre la base de 9, se pagan los no disfrutados más este
+// porcentaje del décimo día (Manual de Normas 11.4.52.2 b y tabla del Manual de Prestaciones).
+// Ejemplo: tomó 1 día -> 8 días + 88.88% = 8.89 días.
+// OJO: en el recibo real de la Q24 de 2025 Jalisco pagó 11 días (12 - 1) a quien tomó 1 día.
+// Se decidió seguir la tabla del manual; en un caso así la calculadora dirá que se pagó de más.
+// Clave: días disfrutados.
+const PORCENTAJE_DECIMO_DIA = {
+  1: 0.8888, 2: 0.7777, 3: 0.6666, 4: 0.5555,
+  5: 0.4444, 6: 0.3333, 7: 0.2222, 8: 0.1111, 9: 0
+};
+
+// Redondeo a centavos (Number.EPSILON evita errores como 1.005 -> 1.00).
+function redondear(valor) {
+  return Math.round((valor + Number.EPSILON) * 100) / 100;
+}
+
+// Lee una cantidad escrita con coma para los miles y punto para los centavos: "6,332.73" o "6332.73".
+// También acepta el signo de pesos y espacios. Devuelve { valor } o { error: 'texto para el usuario' }.
+// Vacío = 0 (concepto que no viene en el recibo).
+function interpretarCantidad(texto) {
+  const t = (texto || '').replace(/[$\s]/g, '');
+  if (t === '') return { valor: 0, vacio: true };
+  if (/^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(t) || /^\d+(\.\d{1,2})?$/.test(t)) {
+    return { valor: parseFloat(t.replace(/,/g, '')) };
+  }
+  // Errores comunes, con la explicación de cómo escribirlo bien
+  if (/,\d{1,2}$/.test(t)) return { error: 'Los centavos van con punto, no con coma. Ejemplo: 6,332.73' };
+  if (/\.\d{3}/.test(t)) return { error: 'Los miles van con coma, no con punto. Ejemplo: 6,332.73' };
+  if (/,/.test(t)) return { error: 'La coma va cada tres cifras, contando desde el punto. Ejemplo: 6,332.73' };
+  return { error: 'Escribe sólo números: coma para los miles y punto para los centavos. Ejemplo: 6,332.73' };
+}
+
+// Sueldo convencional diario = suma de los conceptos de la quincena entre 15.
+// Docente: 07 + 39 + acreditación por años. Administrativo: 07 + acreditación (+ N1 a N6).
+// No se redondea aquí: el recibo y el manual redondean sólo el importe final.
+function sueldoDiario(sueldoBase, acreditacion, materialDidactico, compensacionCarrera) {
+  const suma = redondear(sueldoBase) + redondear(acreditacion)
+             + redondear(materialDidactico || 0) + redondear(compensacionCarrera || 0);
+  return suma / 15;
+}
+
+// 65: compensa los días de los meses que pasan de 30. En año bisiesto, un día más.
+function diasAjusteCalendario(quincenas, esBisiesto) {
+  if (quincenas < 12) return 0;
+  let dias;
+  if (quincenas <= 13) dias = 2;
+  else if (quincenas <= 17) dias = 3;
+  else if (quincenas <= 23) dias = 4;
+  else dias = 5;
+  return esBisiesto ? dias + 1 : dias;
+}
+
+// 66 docente: días no disfrutados, nueve como máximo (o los autorizados si es de nuevo ingreso).
+function diasEconomicosDocente(disfrutados, autorizados) {
+  return Math.max((autorizados ?? DIAS_ECONOMICOS_DOCENTE) - disfrutados, 0);
+}
+
+// 66 administrativo. Devuelve [días completos, porcentaje del décimo día].
+function diasEconomicosAdministrativo(disfrutados) {
+  if (disfrutados <= 0) return [DIAS_ECONOMICOS_ADMINISTRATIVO_SIN_DISFRUTAR, 0];
+  return [Math.max(9 - disfrutados, 0), PORCENTAJE_DECIMO_DIA[Math.min(disfrutados, 9)] || 0];
+}
+
+// Quincena en que entró (1 = 1a de enero ... 24 = 2a de diciembre) -> quincenas trabajadas en el año.
+function quincenasDesde(quincenaInicio) {
+  return QUINCENAS_DEL_ANIO - quincenaInicio + 1;
+}
+
+// Quincena en que entró -> fecha 'AAAA-MM-DD' en que empieza (impares el día 1, pares el día 16).
+function fechaDeQuincena(anio, quincena) {
+  const mes = Math.ceil(quincena / 2);
+  return anio + '-' + String(mes).padStart(2, '0') + '-' + (quincena % 2 === 1 ? '01' : '16');
+}
+
+// Días de descanso obligatorio del calendario oficial (Manual de Prestaciones, pago 67).
+// Fechas fijas: con ellas cuadran los pagos reales de 2025 (2 días) y 2026 (3 días).
+const DIAS_FESTIVOS_OFICIALES = [
+  { mes: 1, dia: 1, nombre: '1 de enero' },
+  { mes: 2, dia: 5, nombre: '5 de febrero' },
+  { mes: 3, dia: 21, nombre: '21 de marzo' },
+  { mes: 5, dia: 1, nombre: '1 de mayo' },
+  { mes: 5, dia: 5, nombre: '5 de mayo' },
+  { mes: 9, dia: 16, nombre: '16 de septiembre' },
+  { mes: 11, dia: 20, nombre: '20 de noviembre' },
+  { mes: 12, dia: 25, nombre: '25 de diciembre' }
+];
+// Estos dos caen siempre dentro de las vacaciones de invierno.
+const FESTIVOS_EN_VACACIONES_DE_INVIERNO = ['1 de enero', '25 de diciembre'];
+const NOMBRES_DIA_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+// 1 de octubre: sólo en el año de cambio de Presidente de la República (cada 6 años desde 2024).
+function esAnioDeCambioDePresidente(anio) {
+  return anio >= 2024 && (anio - 2024) % 6 === 0;
+}
+
+// Revisa cada festivo del año: si cayó en sábado, domingo o vacaciones, y si la persona ya estaba en la plaza.
+// fechaInicio: 'AAAA-MM-DD', o vacío si ya estaba desde antes del 1 de enero.
+function revisarFestivos(anio, fechaInicio) {
+  const lista = DIAS_FESTIVOS_OFICIALES.slice();
+  if (esAnioDeCambioDePresidente(anio)) lista.splice(6, 0, { mes: 10, dia: 1, nombre: '1 de octubre' });
+  // Fechas en UTC para que la zona horaria del navegador no mueva el día.
+  const inicio = fechaInicio ? Date.parse(fechaInicio + 'T00:00:00Z') : null;
+  return lista.map(f => {
+    const fecha = Date.UTC(anio, f.mes - 1, f.dia);
+    const diaSemana = new Date(fecha).getUTCDay();
+    let motivo = null;
+    if (diaSemana === 6) motivo = 'cayó en sábado';
+    else if (diaSemana === 0) motivo = 'cayó en domingo';
+    else if (FESTIVOS_EN_VACACIONES_DE_INVIERNO.includes(f.nombre)) motivo = 'cayó en vacaciones de invierno';
+    const yaEstaba = inicio === null || inicio <= fecha;
+    let razon;
+    if (!yaEstaba) razon = 'no cuenta, todavía no entrabas a la plaza';
+    else if (motivo) razon = 'cuenta, ' + motivo;
+    else razon = 'no cuenta, fue día hábil';
+    return { nombre: f.nombre, diaSemana: NOMBRES_DIA_SEMANA[diaSemana], cuenta: yaEstaba && motivo !== null, razon };
+  });
+}
+
+// 67: festivos que cayeron en sábado, domingo o vacaciones, hasta 3.
+function diasDescansoObligatorio(festivos) {
+  return Math.max(Math.min(festivos, TOPE_DIAS_DE_DESCANSO_OBLIGATORIO), 0);
+}
+
+function esAnioBisiesto(anio) {
+  return (anio % 4 === 0 && anio % 100 !== 0) || anio % 400 === 0;
+}
+
+// Calcula todo y compara contra lo pagado. Recibe un objeto con los datos capturados.
+function calcularTodo(d) {
+  const esDocente = d.tipo === 'docente';
+  const diario = sueldoDiario(d.sueldoBase, d.acreditacion,
+                              esDocente ? d.materialDidactico : 0,
+                              esDocente ? 0 : d.compensacionCarrera);
+  const meses = d.quincenas / 2;
+  const interino = d.nombramiento === 'interino';
+
+  // Requisitos de los manuales: si no se cumplen, ese concepto no corresponde (y se explica en los avisos)
+  const cumple65 = d.quincenas >= 12 && !interino;
+  const cumple66 = d.quincenas >= 13;
+  const cumple67 = meses >= 6 && !interino;
+
+  const dias65 = cumple65 ? diasAjusteCalendario(d.quincenas, esAnioBisiesto(d.anio)) : 0;
+  let dias66 = 0, porcentajeDecimo = 0;
+  if (cumple66 && esDocente) dias66 = diasEconomicosDocente(d.diasDisfrutados, d.diasAutorizadosDocente);
+  else if (cumple66) [dias66, porcentajeDecimo] = diasEconomicosAdministrativo(d.diasDisfrutados);
+  const dias67 = cumple67 ? diasDescansoObligatorio(d.festivos) : 0;
+
+  const conceptos = [
+    { codigo: '65', nombre: 'Ajuste de Calendario', dias: dias65,
+      calculado: redondear(diario * dias65), pagado: d.pagado65 },
+    { codigo: '66', nombre: 'Días Económicos No Disfrutados', dias: dias66 + porcentajeDecimo,
+      calculado: redondear(diario * dias66 + diario * porcentajeDecimo), pagado: d.pagado66 },
+    { codigo: '67', nombre: 'Días de Descanso Obligatorio', dias: dias67,
+      calculado: redondear(diario * dias67), pagado: d.pagado67 }
+  ];
+
+  for (const c of conceptos) {
+    c.pagado = redondear(c.pagado || 0);
+    c.diferencia = redondear(c.pagado - c.calculado);
+    // Días que equivalen a lo que te pagaron, para ver de un vistazo cuántos te pagaron.
+    c.diasPagados = diario ? redondear(c.pagado / diario) : 0;
+    if (c.calculado === 0 && c.pagado === 0) c.resultado = 'No te corresponde';
+    else if (Math.abs(c.diferencia) <= TOLERANCIA_EN_PESOS) c.resultado = 'Correcto';
+    else if (c.diferencia < 0) c.resultado = 'Te pagaron de menos';
+    else c.resultado = 'Te pagaron de más';
+  }
+
+  const diferenciaTotal = redondear(conceptos.reduce((s, c) => s + c.pagado - c.calculado, 0));
+
+  // Requisitos de los manuales que el trabajador no cumple.
+  const avisos = [];
+  if (interino) {
+    avisos.push('Con nombramiento interino limitado, el Manual de Prestaciones marca como improcedentes el Ajuste de Calendario (65) y los Días de Descanso Obligatorio (67).');
+  } else {
+    if (d.quincenas < 12) avisos.push('Ajuste de Calendario (65): se requieren 12 quincenas trabajadas como mínimo en el año. Llevas ' + d.quincenas + '.');
+    if (meses < 6) avisos.push('Días de Descanso Obligatorio (67): se requieren 6 meses trabajados como mínimo en el año.');
+  }
+  if (d.quincenas < 13) avisos.push('Días Económicos No Disfrutados (66): se requieren 13 quincenas trabajadas como mínimo en el año y estar activo en la segunda quincena de diciembre. Llevas ' + d.quincenas + '.');
+
+  return { diario, conceptos, diferenciaTotal, avisos };
+}
+// ===== FIN CALCULOS =====
+
+
+// ===== PANTALLA =====
+const $ = (id) => document.getElementById(id);
+const CAMPOS_DE_CANTIDAD = ['sueldo-base', 'acreditacion', 'material-didactico', 'compensacion-carrera',
+                            'pagado-65', 'pagado-66', 'pagado-67'];
+const NOMBRE_NOMBRAMIENTO = { definitivo: 'De base', provisional: 'Temporal', interino: 'Interino limitado' };
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto',
+               'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+function pesos(monto) {
+  return '$ ' + monto.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function textoDias(n) {
+  const texto = n.toLocaleString('es-MX', { maximumFractionDigits: 2 });
+  return texto + (n === 1 ? ' día' : ' días');
+}
+// Lo que escribe la persona se muestra como texto, nunca como código
+function sinEtiquetas(texto) {
+  return texto.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function elegido(nombre) {
+  const marcado = document.querySelector('input[name="' + nombre + '"]:checked');
+  return marcado ? marcado.value : null;
+}
+function claseResultado(resultado) {
+  return { 'Correcto': 'correcto', 'Te pagaron de menos': 'menos', 'Te pagaron de más': 'mas' }[resultado] || 'no-corresponde';
+}
+function nombreQuincena(q) {
+  const mes = MESES[Math.ceil(q / 2) - 1];
+  return q % 2 === 1 ? `1.ª quincena de ${mes}` : `2.ª quincena de ${mes}`;
+}
+
+// ----- Dentro de una plaza -----
+const campoDe = (plaza, campo) => plaza.querySelector(`[data-campo="${campo}"]`);
+const elegidoEn = (plaza, nombre) => {
+  const marcado = plaza.querySelector(`input[data-nombre="${nombre}"]:checked`);
+  return marcado ? marcado.value : null;
+};
+const plazas = () => [...document.querySelectorAll('#plazas .plaza')];
+
+// Valida un campo de cantidad: marca el error junto al campo, o le da formato 6,332.73 si está bien.
+function revisarCampo(campo) {
+  const aviso = campo.closest('.importe').querySelector('.error-campo');
+  const r = interpretarCantidad(campo.value);
+  campo.classList.toggle('invalido', !!r.error);
+  campo.setAttribute('aria-invalid', r.error ? 'true' : 'false');
+  aviso.textContent = r.error || '';
+  aviso.classList.toggle('oculto', !r.error);
+  if (!r.error && !r.vacio) {
+    campo.value = r.valor.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  return r;
+}
+
+// Año del pago: en diciembre, el de este año; de enero a noviembre, el pago del diciembre pasado.
+function llenarAnios() {
+  const hoy = new Date();
+  const anio = hoy.getMonth() === 11 ? hoy.getFullYear() : hoy.getFullYear() - 1;
+  $('anio').innerHTML = [anio, anio - 1].map(a => `<option value="${a}">${a}</option>`).join('');
+}
+function anioElegido() {
+  return parseInt($('anio').value, 10);
+}
+function actualizarNotaBisiesto() {
+  const anio = anioElegido();
+  $('nota-bisiesto').textContent = anio + ' es año bisiesto: el Ajuste de Calendario paga un día más.';
+  $('nota-bisiesto').classList.toggle('oculto', !esAnioBisiesto(anio));
+}
+
+// Lista de quincenas para quien entró después de enero (la 1a de enero es "todo el año").
+function llenarQuincenas(select) {
+  const opciones = ['<option value="">Elige la quincena</option>'];
+  for (let q = 2; q <= QUINCENAS_DEL_ANIO; q++) {
+    const mes = MESES[Math.ceil(q / 2) - 1];
+    opciones.push(`<option value="${q}">${nombreQuincena(q)} (desde el ${q % 2 === 1 ? 1 : 16} de ${mes})</option>`);
+  }
+  select.innerHTML = opciones.join('');
+}
+
+// Campos y clave de antigüedad según el puesto, en todas las plazas.
+function actualizarPorPuesto() {
+  const tipo = elegido('tipo');
+  document.querySelectorAll('.solo-docente').forEach(e => e.classList.toggle('oculto', tipo !== 'docente'));
+  document.querySelectorAll('.solo-administrativo').forEach(e => e.classList.toggle('oculto', tipo !== 'administrativo'));
+  if (!tipo) return;
+  const esDocente = tipo === 'docente';
+  // Docentes: el concepto A6 se parece pero NO es antigüedad (con él no cuadran los pagos reales)
+  const pista = esDocente
+    ? 'Es la clave que empieza con Q o con P, por ejemplo QE o PB. No anotes la A6: esa no cuenta. Si no la tienes, déjalo vacío.'
+    : 'Es la clave que empieza con A, por ejemplo AW o AX. Si no la tienes, déjalo vacío.';
+  document.querySelectorAll('[data-codigo-acreditacion]').forEach(e => { e.textContent = esDocente ? 'QE PB' : 'AW AX'; });
+  document.querySelectorAll('[data-pista-acreditacion]').forEach(e => { e.textContent = pista; });
+  $('paso-puesto').classList.remove('con-error');
+  $('error-puesto').classList.add('oculto');
+}
+
+// Base: año completo. Temporal o interino: pregunta si estuvo todo el año y, si no, desde qué quincena.
+function actualizarPorNombramiento(plaza) {
+  const nombramiento = elegidoEn(plaza, 'nombramiento');
+  plaza.querySelector('[data-bloque-inicio]').classList.toggle('oculto', !nombramiento || nombramiento === 'definitivo');
+  plaza.querySelector('[data-bloque-quincena]').classList.toggle('oculto', elegidoEn(plaza, 'todo-el-anio') !== 'no');
+  plaza.classList.remove('con-error');
+  plaza.querySelector('[data-error-plaza]').classList.add('oculto');
+}
+
+// "Plaza 1", "Plaza 2"... según el orden; con una sola plaza no se puede quitar.
+function renumerarPlazas() {
+  const todas = plazas();
+  todas.forEach((p, i) => {
+    p.querySelector('[data-titulo]').textContent = 'Plaza ' + (i + 1);
+    p.querySelector('[data-quitar]').classList.toggle('oculto', todas.length === 1);
+  });
+}
+
+let siguientePlaza = 1;  // número interno para que los id y name nunca se repitan, aunque se quiten plazas
+function agregarPlaza() {
+  const n = siguientePlaza++;
+  const plaza = $('plantilla-plaza').content.firstElementChild.cloneNode(true);
+  plaza.querySelectorAll('[data-nombre]').forEach(r => { r.name = r.dataset.nombre + '-' + n; });
+  plaza.querySelectorAll('[data-campo]').forEach(c => { c.id = 'plaza' + n + '-' + c.dataset.campo; });
+  plaza.querySelectorAll('[data-para]').forEach(l => { l.htmlFor = 'plaza' + n + '-' + l.dataset.para; });
+  plaza.querySelectorAll('[data-error]').forEach(e => {
+    e.id = 'plaza' + n + '-error-' + e.dataset.error;
+    campoDe(plaza, e.dataset.error).setAttribute('aria-describedby', e.id);
+  });
+  llenarQuincenas(campoDe(plaza, 'quincena-inicio'));
+  plaza.querySelectorAll('input[data-nombre]').forEach(r => r.addEventListener('change', () => actualizarPorNombramiento(plaza)));
+  campoDe(plaza, 'quincena-inicio').addEventListener('change', () => actualizarPorNombramiento(plaza));
+  // Al salir de un campo de cantidad se revisa cómo se escribió y se le da formato (6,332.73)
+  CAMPOS_DE_CANTIDAD.forEach(c => campoDe(plaza, c).addEventListener('blur', () => revisarCampo(campoDe(plaza, c))));
+  // Quitar sin ventana de confirmación: en vistas previas y algunos navegadores esas ventanas están
+  // bloqueadas y el botón no hacía nada. El resultado que se veía ya no vale y se oculta.
+  plaza.querySelector('[data-quitar]').addEventListener('click', () => {
+    plaza.remove();
+    renumerarPlazas();
+    $('resultado').classList.add('oculto');
+    $('error').classList.add('oculto');
+    $('agregar-plaza').focus();
+  });
+  $('plazas').appendChild(plaza);
+  renumerarPlazas();
+  actualizarPorPuesto();
+  return plaza;
+}
+
+// Plaza que se agregó y no se llenó: sin nombramiento, sin clave y sin cantidades.
+function plazaEnBlanco(plaza) {
+  return !elegidoEn(plaza, 'nombramiento')
+    && !campoDe(plaza, 'clave').value.trim()
+    && CAMPOS_DE_CANTIDAD.every(c => !campoDe(plaza, c).value.trim());
+}
+
+// Quincena en que entró a la plaza (1 si estuvo todo el año); null si falta contestar.
+function quincenaDeInicio(plaza) {
+  const nombramiento = elegidoEn(plaza, 'nombramiento');
+  if (nombramiento === 'definitivo') return 1;
+  const todoElAnio = elegidoEn(plaza, 'todo-el-anio');
+  if (todoElAnio === 'si') return 1;
+  const quincena = campoDe(plaza, 'quincena-inicio').value;
+  if (todoElAnio === 'no' && quincena) return parseInt(quincena, 10);
+  return null;
+}
+
+// Festivos que le cuentan en esa plaza (base: siempre 3) y el detalle para explicarlo.
+function festivosQueCuentan(anio, nombramiento, quincenaInicio) {
+  if (nombramiento === 'definitivo') return { total: DIAS_DESCANSO_OBLIGATORIO_BASE, detalle: null };
+  const fechaInicio = quincenaInicio > 1 ? fechaDeQuincena(anio, quincenaInicio) : '';
+  const detalle = revisarFestivos(anio, fechaInicio);
+  return { total: detalle.filter(f => f.cuenta).length, detalle };
+}
+
+function mostrarErrorGeneral(texto, irA) {
+  $('error').textContent = texto;
+  $('error').classList.remove('oculto');
+  $('resultado').classList.add('oculto');
+  if (irA) { irA.scrollIntoView({ block: 'center' }); if (irA.focus) irA.focus(); }
+}
+function marcarPlaza(plaza, texto) {
+  plaza.classList.add('con-error');
+  const aviso = plaza.querySelector('[data-error-plaza]');
+  aviso.textContent = texto;
+  aviso.classList.remove('oculto');
+}
+
+// Lee y valida una plaza. Devuelve { datos } o { error, irA }.
+function leerPlaza(plaza, numero, tipo) {
+  const nombramiento = elegidoEn(plaza, 'nombramiento');
+  const quincenaInicio = quincenaDeInicio(plaza);
+  if (!nombramiento || quincenaInicio === null) {
+    const texto = !nombramiento ? 'elige el nombramiento.'
+      : elegidoEn(plaza, 'todo-el-anio') === 'no' ? 'elige la quincena en que entraste.' : 'contesta si estuviste en esta plaza todo el año.';
+    marcarPlaza(plaza, 'Falta: ' + texto);
+    return { error: `Falta en la plaza ${numero}: ${texto}`, irA: plaza.querySelector('[data-bloque-inicio]:not(.oculto)') || plaza };
+  }
+  const valores = {};
+  for (const c of CAMPOS_DE_CANTIDAD) {
+    const campo = campoDe(plaza, c);
+    if (campo.closest('.importe').classList.contains('oculto')) { valores[c] = 0; continue; }
+    const r = revisarCampo(campo);
+    if (r.error) return { error: `Hay una cantidad mal escrita en la plaza ${numero}. Revisa el campo marcado en rojo: coma para los miles y punto para los centavos.`, irA: campo };
+    valores[c] = r.valor || 0;
+  }
+  if (valores['sueldo-base'] <= 0) {
+    const campo = campoDe(plaza, 'sueldo-base'), aviso = plaza.querySelector('[data-error="sueldo-base"]');
+    campo.classList.add('invalido');
+    aviso.textContent = 'Escribe el sueldo base (concepto 07) de esta plaza para poder calcular.';
+    aviso.classList.remove('oculto');
+    return { error: `Falta el sueldo base (concepto 07) en la plaza ${numero}.`, irA: campo };
+  }
+  const anio = anioElegido();
+  const esDocente = tipo === 'docente';
+  const festivos = festivosQueCuentan(anio, nombramiento, quincenaInicio);
+  return {
+    clave: campoDe(plaza, 'clave').value.trim(),
+    nombramiento, quincenaInicio, festivos,
+    datos: {
+      tipo, anio, nombramiento,
+      quincenas: quincenasDesde(quincenaInicio),
+      sueldoBase: valores['sueldo-base'],
+      acreditacion: valores['acreditacion'],
+      materialDidactico: valores['material-didactico'],
+      compensacionCarrera: valores['compensacion-carrera'],
+      diasDisfrutados: parseInt($('dias-disfrutados').value, 10),  // los mismos en todas sus plazas
+      diasAutorizadosDocente: (esDocente && elegido('nuevo-ingreso') === 'si') ? parseFloat($('fecha-ingreso').value) : DIAS_ECONOMICOS_DOCENTE,
+      festivos: festivos.total,
+      pagado65: valores['pagado-65'],
+      pagado66: valores['pagado-66'],
+      pagado67: valores['pagado-67']
+    }
+  };
+}
+
+// Un concepto dentro del resultado de una plaza
+function htmlConcepto(c, maximo, plazaLeida) {
+  const clase = claseResultado(c.resultado);
+  const colorPagado = { correcto: 'var(--verde)', menos: 'var(--rojo)', mas: 'var(--ambar)' };
+  let diferencia = '';
+  if (clase === 'menos') diferencia = `<p class="diferencia menos">Te faltan ${pesos(Math.abs(c.diferencia))}</p>`;
+  if (clase === 'mas') diferencia = `<p class="diferencia mas">Te pagaron ${pesos(c.diferencia)} de más</p>`;
+  // 67: en base son 3 días; en temporal o interino, qué festivos cuentan y por qué
+  let explicacion = '';
+  if (c.codigo === '67' && plazaLeida.festivos.detalle) {
+    explicacion = `<details><summary>Ver qué días festivos cuentan</summary><ul>${plazaLeida.festivos.detalle.map(f =>
+      `<li class="${f.cuenta ? 'cuenta' : 'no-cuenta'}">${f.nombre} (${f.diaSemana}): ${f.razon}</li>`).join('')}</ul></details>`;
+  } else if (c.codigo === '67' && plazaLeida.nombramiento === 'definitivo') {
+    explicacion = `<p class="como-se-calculo">Con nombramiento de base te corresponden ${DIAS_DESCANSO_OBLIGATORIO_BASE} días.</p>`;
+  }
+  return `
+    <article class="concepto">
+      <div class="concepto-encabezado">
+        <span class="codigo" aria-hidden="true">${c.codigo}</span>
+        <h4>${c.nombre}</h4>
+        <span class="estado ${clase}">${c.resultado}</span>
+      </div>
+      <dl class="cifras">
+        <dt>Te corresponde</dt><dd>${pesos(c.calculado)} <small>(${textoDias(c.dias)})</small></dd>
+        <dt>Te pagaron</dt><dd>${pesos(c.pagado)} <small>(${textoDias(c.diasPagados)})</small></dd>
+      </dl>
+      ${diferencia}
+      <div class="barras" aria-hidden="true">
+        <div class="barra-fila"><span>Te corresponde</span>
+          <div class="barra-pista"><div class="barra" style="width:${c.calculado / maximo * 100}%;background:#8c99a6"></div></div></div>
+        <div class="barra-fila"><span>Te pagaron</span>
+          <div class="barra-pista"><div class="barra" style="width:${c.pagado / maximo * 100}%;background:${colorPagado[clase] || '#8c99a6'}"></div></div></div>
+      </div>
+      ${explicacion}
+    </article>`;
+}
+
+function revisar() {
+  $('error').classList.add('oculto');
+  const tipo = elegido('tipo');
+  if (!tipo) {
+    $('paso-puesto').classList.add('con-error'); $('error-puesto').classList.remove('oculto');
+    return mostrarErrorGeneral('Falta el paso 1: elige tu puesto.', $('paso-puesto'));
+  }
+
+  // Cada plaza se lee y se valida por separado; se para en el primer error.
+  // Una plaza agregada y dejada en blanco no detiene el cálculo de las demás: se ignora
+  // (si todas están en blanco, se pide llenar la primera).
+  const leidas = [];
+  const conDatos = plazas().filter(p => !plazaEnBlanco(p));
+  const aRevisar = conDatos.length ? conDatos : plazas().slice(0, 1);
+  for (const plaza of aRevisar) {
+    const numero = plazas().indexOf(plaza) + 1;
+    const p = leerPlaza(plaza, numero, tipo);
+    if (p.error) return mostrarErrorGeneral(p.error, p.irA);
+    leidas.push({ ...p, numero });
+  }
+
+  // Cálculo por plaza (cada una con su nombramiento, su sueldo y lo que le pagaron)
+  const esDocente = tipo === 'docente';
+  const resultados = leidas.map(p => ({ ...p, r: calcularTodo(p.datos) }));
+  const total = redondear(resultados.reduce((s, x) => s + x.r.diferenciaTotal, 0));
+  const conFaltante = resultados.filter(x => x.r.diferenciaTotal < -TOLERANCIA_EN_PESOS).length;
+  const varias = resultados.length > 1;
+
+  // Veredicto general
+  const veredicto = $('veredicto');
+  const cuantas = varias ? `<p>Se calcularon ${resultados.length} plazas` + (conFaltante ? `; en ${conFaltante} te faltó algo.` : '.') + '</p>' : '';
+  if (total < -TOLERANCIA_EN_PESOS) {
+    veredicto.className = 'veredicto menos';
+    veredicto.innerHTML = `<h2>${varias ? 'En total te' : 'Te'} pagaron ${pesos(Math.abs(total))} de menos</h2>${cuantas}
+      <p>Abajo te decimos qué entregar para reclamar.</p>`;
+  } else if (total > TOLERANCIA_EN_PESOS) {
+    veredicto.className = 'veredicto mas';
+    veredicto.innerHTML = `<h2>${varias ? 'En total te' : 'Te'} pagaron ${pesos(total)} de más</h2>${cuantas}<p>Revisa abajo en qué concepto.</p>`;
+  } else {
+    veredicto.className = 'veredicto correcto';
+    veredicto.innerHTML = `<h2>Tu pago coincide con el cálculo</h2>${cuantas}<p>Lo que te pagaron es lo que te corresponde.</p>`;
+  }
+
+  // Resultado de cada plaza
+  $('resultado-plazas').innerHTML = resultados.map((x, i) => {
+    const r = x.r;
+    let estadoPlaza = '<span class="estado correcto">Correcto</span>';
+    if (r.diferenciaTotal < -TOLERANCIA_EN_PESOS) estadoPlaza = `<span class="estado menos">Te faltan ${pesos(Math.abs(r.diferenciaTotal))}</span>`;
+    else if (r.diferenciaTotal > TOLERANCIA_EN_PESOS) estadoPlaza = `<span class="estado mas">Te pagaron ${pesos(r.diferenciaTotal)} de más</span>`;
+    const desde = x.quincenaInicio > 1 ? `, desde la ${nombreQuincena(x.quincenaInicio)}` : '';
+    const maximo = Math.max(1, ...r.conceptos.flatMap(c => [c.calculado, c.pagado]));
+    return `
+      <section class="resultado-plaza">
+        <div class="resultado-plaza-encabezado">
+          <div>
+            <h3>Plaza ${x.numero}${x.clave ? ': ' + sinEtiquetas(x.clave) : ''}</h3>
+            <p>${NOMBRE_NOMBRAMIENTO[x.nombramiento]}${desde}</p>
+          </div>
+          ${estadoPlaza}
+        </div>
+        <p class="como-se-calculo">Sueldo diario de esta plaza: ${pesos(r.diario)}
+          (07 + años de servicio${esDocente ? ' + 39 material didáctico' : ''}, entre 15).</p>
+        ${r.conceptos.map(c => htmlConcepto(c, maximo, x)).join('')}
+        ${r.avisos.map(a => `<div class="aviso-requisito">${a}</div>`).join('')}
+      </section>`;
+  }).join('');
+
+  // Qué entregar para reclamar: aparece si en alguna plaza falta algo en cualquier concepto
+  const hayFaltante = resultados.some(x => x.r.conceptos.some(c => c.resultado === 'Te pagaron de menos'));
+  $('reclamo').classList.toggle('oculto', !hayFaltante);
+
+  $('resultado').classList.remove('oculto');
+  $('resultado').scrollIntoView({ block: 'start' });
+}
+
+// Arranque
+llenarAnios();
+actualizarNotaBisiesto();
+$('anio').addEventListener('change', actualizarNotaBisiesto);
+document.querySelectorAll('input[name=tipo]').forEach(e => e.addEventListener('change', actualizarPorPuesto));
+document.querySelectorAll('input[name="nuevo-ingreso"]').forEach(e => e.addEventListener('change', () =>
+  $('bloque-fecha-ingreso').classList.toggle('oculto', elegido('nuevo-ingreso') !== 'si')));
+$('agregar-plaza').addEventListener('click', () => {
+  const nueva = agregarPlaza();
+  nueva.scrollIntoView({ block: 'start' });
+  nueva.querySelector('[data-campo="clave"]').focus();
+});
+$('revisar').addEventListener('click', revisar);
+agregarPlaza();  // siempre empieza con una plaza
+</script>
+</body>
+</html>
